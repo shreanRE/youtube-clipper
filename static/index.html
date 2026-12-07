@@ -1,0 +1,534 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>YT Clipper</title>
+<style>
+  :root {
+    --bg: #0f1115; --panel: #171a21; --panel2: #1e222b; --line: #2a2f3a;
+    --text: #e6e8ee; --muted: #8b93a5; --accent: #ff4d4d; --accent2: #4da3ff;
+    --ok: #3ecf8e; --warn: #f5b041;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+         font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  header { display: flex; gap: 10px; align-items: center; padding: 12px 18px;
+           border-bottom: 1px solid var(--line); background: var(--panel); position: sticky; top: 0; z-index: 5; }
+  header h1 { font-size: 16px; margin: 0 8px 0 0; white-space: nowrap; }
+  header h1 span { color: var(--accent); }
+  input, select, button { font: inherit; color: var(--text); }
+  input[type=text], input:not([type]), select {
+    background: var(--panel2); border: 1px solid var(--line); border-radius: 6px; padding: 7px 9px; }
+  input:focus, select:focus { outline: 1px solid var(--accent2); border-color: var(--accent2); }
+  #url { flex: 1; min-width: 200px; }
+  button { background: var(--panel2); border: 1px solid var(--line); border-radius: 6px;
+           padding: 7px 12px; cursor: pointer; white-space: nowrap; }
+  button:hover { border-color: #3d4452; background: #252a35; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+  button.primary:hover { filter: brightness(1.1); }
+  button.blue { background: var(--accent2); border-color: var(--accent2); color: #fff; font-weight: 600; }
+  button:disabled { opacity: .45; cursor: default; }
+  button.icon { padding: 4px 8px; }
+  kbd { background: #2a2f3a; border-radius: 4px; padding: 0 5px; font-size: 11px; color: var(--muted); }
+
+  main { display: grid; grid-template-columns: minmax(0, 1fr) 420px; gap: 16px; padding: 16px 18px; }
+  @media (max-width: 1100px) { main { grid-template-columns: 1fr; } }
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 14px; }
+  .panel h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted);
+              margin: 0 0 10px; display: flex; justify-content: space-between; align-items: center; }
+
+  #playerWrap { position: relative; aspect-ratio: 16/9; background: #000; border-radius: 8px; overflow: hidden; }
+  #player, #playerWrap iframe { position: absolute; inset: 0; width: 100%; height: 100%; }
+  #empty { position: absolute; inset: 0; display: grid; place-items: center; color: var(--muted); text-align: center; padding: 20px; }
+  #videoTitle { margin: 10px 0 4px; font-weight: 600; font-size: 15px; }
+
+  .controls { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 10px; }
+  .time { font-variant-numeric: tabular-nums; font-family: ui-monospace, Consolas, monospace; }
+  #now { font-size: 20px; min-width: 120px; }
+  .sep { width: 1px; height: 24px; background: var(--line); margin: 0 4px; }
+  .pending { color: var(--muted); }
+  .pending b { color: var(--text); }
+
+  #timeline { position: relative; height: 46px; margin-top: 12px; background: var(--panel2);
+              border: 1px solid var(--line); border-radius: 6px; cursor: pointer; overflow: hidden; user-select: none; }
+  #timeline .seg { position: absolute; top: 6px; bottom: 14px; border-radius: 3px; opacity: .75;
+                   font-size: 10px; padding: 1px 3px; overflow: hidden; white-space: nowrap; color: #000; font-weight: 600; }
+  #timeline .seg.sel { outline: 2px solid #fff; opacity: .95; }
+  #timeline .pend { position: absolute; top: 6px; bottom: 14px; background: repeating-linear-gradient(45deg, #ffffff30 0 6px, #ffffff10 6px 12px);
+                    border: 1px dashed #fff8; }
+  #timeline .head { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--accent); pointer-events: none; }
+  #timeline .ticks { position: absolute; left: 0; right: 0; bottom: 0; height: 12px; font-size: 9px; color: var(--muted); }
+  #timeline .ticks span { position: absolute; transform: translateX(-50%); }
+  #hoverTime { position: absolute; top: -2px; font-size: 10px; background: #000c; padding: 0 4px; border-radius: 3px; pointer-events: none; display: none; }
+
+  #clips { display: flex; flex-direction: column; gap: 8px; max-height: calc(100vh - 380px); min-height: 120px; overflow: auto; }
+  .clip { background: var(--panel2); border: 1px solid var(--line); border-left: 4px solid; border-radius: 8px; padding: 8px; }
+  .clip.active { border-color: var(--accent2); }
+  .clip .row { display: flex; gap: 6px; align-items: center; }
+  .clip .row + .row { margin-top: 6px; }
+  .clip .name { flex: 1; min-width: 0; }
+  .clip .t { width: 92px; text-align: center; font-family: ui-monospace, Consolas, monospace; }
+  .clip .dur { color: var(--muted); font-size: 12px; margin-left: auto; }
+  .clip button { padding: 3px 7px; font-size: 12px; }
+  .noclips { color: var(--muted); text-align: center; padding: 24px 8px; }
+
+  .export { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 12px; }
+  .export label { font-size: 12px; color: var(--muted); display: flex; flex-direction: column; gap: 3px; }
+  .export .full { grid-column: 1 / -1; }
+
+  #jobs { display: flex; flex-direction: column; gap: 6px; max-height: 260px; overflow: auto; }
+  .job { background: var(--panel2); border-radius: 6px; padding: 7px 9px; font-size: 13px; }
+  .job .st { font-size: 11px; font-weight: 700; text-transform: uppercase; margin-right: 6px; }
+  .job .st.done { color: var(--ok); } .job .st.error { color: var(--accent); }
+  .job .st.downloading, .job .st.merging, .job .st.queued { color: var(--warn); }
+  .job .detail { color: var(--muted); font-size: 12px; word-break: break-word; }
+  .job a { color: var(--accent2); margin-right: 10px; font-size: 12px; }
+  .bar { height: 3px; background: var(--line); border-radius: 2px; overflow: hidden; margin-top: 5px; }
+  .bar i { display: block; height: 100%; width: 40%; background: var(--warn); animation: slide 1.2s infinite linear; }
+  @keyframes slide { from { margin-left: -40%; } to { margin-left: 100%; } }
+
+  #recent { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+  #recent button { font-size: 12px; max-width: 260px; overflow: hidden; text-overflow: ellipsis; }
+  .help { color: var(--muted); font-size: 12px; margin-top: 10px; }
+  #toast { position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%); background: #000e; padding: 9px 16px;
+           border-radius: 8px; border: 1px solid var(--line); display: none; z-index: 20; max-width: 80vw; }
+  .right { display: flex; flex-direction: column; gap: 16px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>▶ YT <span>Clipper</span></h1>
+  <input id="url" placeholder="Paste a YouTube link and press Enter…" autocomplete="off">
+  <button class="primary" id="loadBtn">Load</button>
+  <button id="folderBtn" title="Open the downloads folder">📁 Downloads</button>
+</header>
+
+<main>
+  <section class="panel">
+    <div id="playerWrap">
+      <div id="player"></div>
+      <div id="empty">Paste a YouTube URL above to start marking clips.</div>
+    </div>
+    <div id="videoTitle"></div>
+
+    <div id="timeline" title="Click to seek">
+      <div class="ticks" id="ticks"></div>
+      <div class="head" id="head"></div>
+      <div id="hoverTime"></div>
+    </div>
+
+    <div class="controls">
+      <span class="time" id="now">0:00.0</span>
+      <button class="icon" data-seek="-5" title="Back 5s (Shift+←)">« 5s</button>
+      <button class="icon" data-seek="-1" title="Back 1s (←)">‹ 1s</button>
+      <button class="icon" id="playBtn" title="Play / pause (Space)">⏯</button>
+      <button class="icon" data-seek="1" title="Forward 1s (→)">1s ›</button>
+      <button class="icon" data-seek="5" title="Forward 5s (Shift+→)">5s »</button>
+      <select id="rate" title="Playback speed">
+        <option value="0.25">0.25×</option><option value="0.5">0.5×</option>
+        <option value="1" selected>1×</option><option value="1.5">1.5×</option><option value="2">2×</option>
+      </select>
+      <span class="sep"></span>
+      <button class="blue" id="inBtn" title="Mark start (I)">[ Mark IN <kbd>I</kbd></button>
+      <button class="blue" id="outBtn" title="Mark end (O)">Mark OUT ] <kbd>O</kbd></button>
+      <button id="addBtn" title="Add the IN–OUT range as a clip (Enter)">＋ Add clip <kbd>↵</kbd></button>
+      <span class="pending" id="pending"></span>
+    </div>
+    <div class="help">
+      Shortcuts: <kbd>Space</kbd> play/pause · <kbd>←</kbd>/<kbd>→</kbd> ±1s · <kbd>Shift</kbd>+arrows ±5s ·
+      <kbd>,</kbd>/<kbd>.</kbd> ±0.1s · <kbd>I</kbd> in · <kbd>O</kbd> out · <kbd>Enter</kbd> add clip ·
+      <kbd>P</kbd> preview selected clip. Time boxes accept <code>1:23.5</code>, <code>83.5</code> or <code>1:02:03</code>.
+    </div>
+    <div id="recent"></div>
+  </section>
+
+  <div class="right">
+    <section class="panel">
+      <h2>
+        <span>Clips <span id="clipCount"></span></span>
+        <span style="display:flex;gap:6px">
+          <button class="icon" id="selAllBtn" title="Select / deselect all">☑ All</button>
+          <button class="icon" id="exportBtn" title="Save marks to a JSON file">Export</button>
+          <button class="icon" id="importBtn" title="Load marks from a JSON file">Import</button>
+          <input type="file" id="importFile" accept=".json" hidden>
+        </span>
+      </h2>
+      <div id="clips"><div class="noclips">No clips yet. Mark IN and OUT, then add a clip.</div></div>
+
+      <div class="export">
+        <label>Format
+          <select id="format"><option value="mp4">Video (MP4)</option><option value="mp3">Audio only (MP3)</option></select>
+        </label>
+        <label>Max quality
+          <select id="quality">
+            <option value="2160">2160p (4K)</option><option value="1440">1440p</option>
+            <option value="1080" selected>1080p</option><option value="720">720p</option>
+            <option value="480">480p</option><option value="360">360p</option>
+          </select>
+        </label>
+        <button class="primary" id="dlBtn">⬇ Download selected</button>
+        <button class="blue" id="mergeBtn" title="Join the selected clips, in list order, into one file">⧉ Merge into one</button>
+        <button class="full" id="chaptersBtn" title="Copy the clips as a YouTube-style chapter list">Copy as timestamp list</button>
+      </div>
+    </section>
+
+    <section class="panel">
+      <h2><span>Downloads</span><button class="icon" id="clearJobsBtn">Clear finished</button></h2>
+      <div id="jobs"><div class="noclips">Nothing downloaded yet.</div></div>
+    </section>
+  </div>
+</main>
+<div id="toast"></div>
+
+<script src="https://www.youtube.com/iframe_api"></script>
+<script>
+const $ = s => document.querySelector(s);
+const COLORS = ["#ff6b6b","#4da3ff","#3ecf8e","#f5b041","#c084fc","#22d3ee","#fb923c","#f472b6","#a3e635","#facc15"];
+
+const state = {
+  video: null,          // {id, title, duration, url}
+  clips: [],            // {id, name, start, end, color, sel}
+  markIn: null, markOut: null,
+  activeClip: null,     // id of selected clip
+  previewEnd: null,
+};
+let player = null, playerReady = false, ytApiReady = false, pendingLoad = null;
+
+// ------------------------------------------------------------ time utils
+function fmt(t, dec = 1) {
+  if (t == null || isNaN(t)) return "–";
+  t = Math.max(0, t);
+  const h = Math.floor(t / 3600), m = Math.floor(t % 3600 / 60), s = t % 60;
+  const ss = s.toFixed(dec).padStart(dec ? 3 + dec : 2, "0");
+  return h ? `${h}:${String(m).padStart(2, "0")}:${ss}` : `${m}:${ss}`;
+}
+function parseTime(str) {
+  str = String(str).trim().replace(",", ".");
+  if (!str) return NaN;
+  const parts = str.split(":").map(Number);
+  if (parts.some(isNaN)) return NaN;
+  return parts.reduce((acc, p) => acc * 60 + p, 0);
+}
+function extractId(url) {
+  const m = url.match(/(?:v=|youtu\.be\/|shorts\/|embed\/|live\/)([\w-]{11})/) || url.match(/^([\w-]{11})$/);
+  return m ? m[1] : null;
+}
+function extractStart(url) {
+  const m = url.match(/[?&#]t=(\d+h)?(\d+m)?(\d+)s?/);
+  if (!m) return 0;
+  return (parseInt(m[1]) || 0) * 3600 + (parseInt(m[2]) || 0) * 60 + (parseInt(m[3]) || 0);
+}
+function toast(msg, ms = 2600) {
+  const el = $("#toast"); el.textContent = msg; el.style.display = "block";
+  clearTimeout(toast.t); toast.t = setTimeout(() => el.style.display = "none", ms);
+}
+const now = () => (playerReady && player.getCurrentTime) ? player.getCurrentTime() : 0;
+const duration = () => state.video?.duration || (playerReady && player.getDuration?.()) || 0;
+
+// ------------------------------------------------------------ storage
+const LS_KEY = id => "ytclipper:" + id;
+function save() {
+  if (!state.video) return;
+  localStorage.setItem(LS_KEY(state.video.id), JSON.stringify({ video: state.video, clips: state.clips }));
+  const recent = JSON.parse(localStorage.getItem("ytclipper:recent") || "[]").filter(r => r.id !== state.video.id);
+  recent.unshift({ id: state.video.id, title: state.video.title, url: state.video.url });
+  localStorage.setItem("ytclipper:recent", JSON.stringify(recent.slice(0, 10)));
+  renderRecent();
+}
+function renderRecent() {
+  const recent = JSON.parse(localStorage.getItem("ytclipper:recent") || "[]");
+  $("#recent").innerHTML = recent.length ? '<span class="help" style="margin:0 4px 0 0">Recent:</span>' : "";
+  for (const r of recent) {
+    const b = document.createElement("button");
+    const n = (JSON.parse(localStorage.getItem(LS_KEY(r.id)) || "{}").clips || []).length;
+    b.textContent = `${r.title || r.id} (${n})`; b.title = r.url;
+    b.onclick = () => { $("#url").value = r.url; loadVideo(); };
+    $("#recent").appendChild(b);
+  }
+}
+
+// ------------------------------------------------------------ player
+window.onYouTubeIframeAPIReady = () => { ytApiReady = true; if (pendingLoad) { createPlayer(...pendingLoad); pendingLoad = null; } };
+
+function createPlayer(id, start) {
+  if (!ytApiReady) { pendingLoad = [id, start]; return; }
+  $("#empty").style.display = "none";
+  if (player && playerReady) { player.loadVideoById({ videoId: id, startSeconds: start }); return; }
+  player = new YT.Player("player", {
+    videoId: id,
+    playerVars: { start: Math.floor(start), rel: 0, modestbranding: 1, playsinline: 1, origin: location.origin },
+    events: {
+      onReady: () => { playerReady = true; player.setPlaybackRate(+$("#rate").value); },
+      onError: e => {
+        const msg = { 2: "Invalid video id", 5: "HTML5 player error", 100: "Video not found / private",
+                      101: "The owner doesn't allow embedding", 150: "The owner doesn't allow embedding" }[e.data] || "Player error " + e.data;
+        toast(msg + ". You can still type times manually and download.", 6000);
+      },
+    },
+  });
+}
+
+async function loadVideo() {
+  const url = $("#url").value.trim();
+  const id = extractId(url);
+  if (!id) return toast("That doesn't look like a YouTube link.");
+  const fullUrl = url.startsWith("http") ? url : `https://www.youtube.com/watch?v=${id}`;
+
+  const stored = JSON.parse(localStorage.getItem(LS_KEY(id)) || "null");
+  state.video = stored?.video || { id, title: "Loading…", duration: 0, url: fullUrl };
+  state.clips = stored?.clips || [];
+  state.markIn = state.markOut = null; state.activeClip = null;
+  $("#videoTitle").textContent = state.video.title;
+  createPlayer(id, extractStart(url));
+  renderAll();
+
+  try {
+    const r = await fetch("/api/info", { method: "POST", headers: { "Content-Type": "application/json" },
+                                         body: JSON.stringify({ url: fullUrl }) });
+    const info = await r.json();
+    if (!r.ok) throw new Error(info.error);
+    Object.assign(state.video, { title: info.title, duration: info.duration, url: info.url || fullUrl });
+    $("#videoTitle").textContent = `${info.title}  ·  ${info.uploader || ""}  ·  ${fmt(info.duration, 0)}`;
+    save(); renderAll(); renderRecent();
+  } catch (e) {
+    $("#videoTitle").textContent = state.video.title === "Loading…" ? "(couldn't fetch video info)" : state.video.title;
+    toast("Info lookup failed: " + e.message, 6000);
+  }
+}
+
+// ------------------------------------------------------------ marking
+function markIn(t = now()) { state.markIn = t; if (state.markOut != null && state.markOut <= t) state.markOut = null; renderPending(); renderTimeline(); }
+function markOut(t = now()) {
+  state.markOut = t;
+  if (state.markIn == null || state.markIn >= t) state.markIn = Math.max(0, t - 10);
+  renderPending(); renderTimeline();
+}
+function addClip() {
+  if (!state.video) return toast("Load a video first.");
+  let a = state.markIn, b = state.markOut;
+  if (a == null && b == null) return toast("Mark IN and OUT first (I / O).");
+  if (a == null) a = Math.max(0, b - 10);
+  if (b == null) b = now() > a ? now() : Math.min(duration() || a + 10, a + 10);
+  if (b <= a) return toast("OUT must be after IN.");
+  const n = state.clips.length + 1;
+  const clip = { id: crypto.randomUUID(), name: `Clip ${n}`, start: +a.toFixed(2), end: +b.toFixed(2),
+                 color: COLORS[(n - 1) % COLORS.length], sel: true };
+  state.clips.push(clip);
+  state.activeClip = clip.id;
+  state.markIn = state.markOut = null;
+  save(); renderAll();
+  toast(`Added ${clip.name}: ${fmt(a)} → ${fmt(b)}`);
+}
+function previewClip(c) {
+  if (!playerReady) return;
+  state.activeClip = c.id; state.previewEnd = c.end;
+  player.seekTo(c.start, true); player.playVideo(); renderClips(); renderTimeline();
+}
+function seekBy(d) { if (playerReady) player.seekTo(Math.max(0, now() + d), true); }
+
+// ------------------------------------------------------------ rendering
+function renderPending() {
+  const p = $("#pending");
+  if (state.markIn == null && state.markOut == null) { p.innerHTML = ""; return; }
+  p.innerHTML = `IN <b class="time">${fmt(state.markIn)}</b> → OUT <b class="time">${fmt(state.markOut)}</b>`;
+}
+function renderTimeline() {
+  const tl = $("#timeline"), D = duration();
+  tl.querySelectorAll(".seg,.pend").forEach(e => e.remove());
+  const ticks = $("#ticks"); ticks.innerHTML = "";
+  if (!D) return;
+  const pct = t => (t / D * 100) + "%";
+  const step = [10, 30, 60, 120, 300, 600, 900, 1800, 3600].find(s => D / s <= 10) || 7200;
+  for (let t = 0; t <= D; t += step) { const s = document.createElement("span"); s.style.left = pct(t); s.textContent = fmt(t, 0); ticks.appendChild(s); }
+  for (const c of state.clips) {
+    const d = document.createElement("div");
+    d.className = "seg" + (c.id === state.activeClip ? " sel" : "");
+    d.style.left = pct(c.start); d.style.width = `max(3px, ${(c.end - c.start) / D * 100}%)`; d.style.background = c.color;
+    d.textContent = c.name; d.title = `${c.name}: ${fmt(c.start)} → ${fmt(c.end)}`;
+    d.onclick = e => { e.stopPropagation(); previewClip(c); };
+    tl.insertBefore(d, $("#head"));
+  }
+  if (state.markIn != null) {
+    const d = document.createElement("div"); d.className = "pend";
+    const end = state.markOut ?? Math.max(now(), state.markIn);
+    d.style.left = pct(state.markIn); d.style.width = `max(2px, ${(end - state.markIn) / D * 100}%)`;
+    tl.insertBefore(d, $("#head"));
+  }
+}
+function renderClips() {
+  const box = $("#clips");
+  $("#clipCount").textContent = state.clips.length ? `(${state.clips.filter(c => c.sel).length}/${state.clips.length} selected)` : "";
+  if (!state.clips.length) { box.innerHTML = '<div class="noclips">No clips yet. Mark IN and OUT, then add a clip.</div>'; return; }
+  box.innerHTML = "";
+  state.clips.forEach((c, i) => {
+    const el = document.createElement("div");
+    el.className = "clip" + (c.id === state.activeClip ? " active" : "");
+    el.style.borderLeftColor = c.color;
+    el.innerHTML = `
+      <div class="row">
+        <input type="checkbox" class="sel" ${c.sel ? "checked" : ""} title="Include in download / merge">
+        <input class="name" value="">
+        <button class="up" title="Move up" ${i === 0 ? "disabled" : ""}>↑</button>
+        <button class="down" title="Move down" ${i === state.clips.length - 1 ? "disabled" : ""}>↓</button>
+        <button class="del" title="Delete clip">✕</button>
+      </div>
+      <div class="row">
+        <button class="setS" title="Set start to current time">⇤</button>
+        <input class="t s" value="${fmt(c.start, 2)}" title="Start">
+        <span>→</span>
+        <input class="t e" value="${fmt(c.end, 2)}" title="End">
+        <button class="setE" title="Set end to current time">⇥</button>
+        <span class="dur">${fmt(c.end - c.start)}</span>
+      </div>
+      <div class="row">
+        <button class="play">▶ Preview</button>
+        <button class="goS">Go to start</button>
+        <button class="goE">Go to end</button>
+        <button class="dl" style="margin-left:auto">⬇ Download</button>
+      </div>`;
+    const q = s => el.querySelector(s);
+    q(".name").value = c.name;
+    q(".name").oninput = e => { c.name = e.target.value; save(); renderTimeline(); };
+    q(".sel").onchange = e => { c.sel = e.target.checked; save(); renderClips(); };
+    const setT = (key, input) => {
+      const t = parseTime(input.value);
+      if (isNaN(t) || t < 0) { toast("Invalid time"); input.value = fmt(c[key], 2); return; }
+      const other = key === "start" ? c.end : c.start;
+      if ((key === "start" && t >= other) || (key === "end" && t <= other)) { toast("Start must be before end"); input.value = fmt(c[key], 2); return; }
+      c[key] = +t.toFixed(2); save(); renderClips(); renderTimeline();
+    };
+    q(".s").onchange = e => setT("start", e.target);
+    q(".e").onchange = e => setT("end", e.target);
+    q(".setS").onclick = () => { q(".s").value = fmt(now(), 2); setT("start", q(".s")); };
+    q(".setE").onclick = () => { q(".e").value = fmt(now(), 2); setT("end", q(".e")); };
+    q(".play").onclick = () => previewClip(c);
+    q(".goS").onclick = () => { state.activeClip = c.id; playerReady && player.seekTo(c.start, true); renderClips(); renderTimeline(); };
+    q(".goE").onclick = () => { state.activeClip = c.id; playerReady && player.seekTo(Math.max(0, c.end - 2), true); renderClips(); renderTimeline(); };
+    q(".del").onclick = () => { state.clips.splice(i, 1); save(); renderAll(); };
+    q(".up").onclick = () => { [state.clips[i - 1], state.clips[i]] = [state.clips[i], state.clips[i - 1]]; save(); renderClips(); };
+    q(".down").onclick = () => { [state.clips[i + 1], state.clips[i]] = [state.clips[i], state.clips[i + 1]]; save(); renderClips(); };
+    q(".dl").onclick = () => startJobs("/api/clip", [c]);
+    el.addEventListener("click", e => { if (e.target === el) { state.activeClip = c.id; renderClips(); renderTimeline(); } });
+    box.appendChild(el);
+  });
+}
+function renderAll() { renderPending(); renderTimeline(); renderClips(); }
+
+// ------------------------------------------------------------ downloads
+async function startJobs(endpoint, clips, extra = {}) {
+  if (!state.video) return toast("Load a video first.");
+  if (!clips.length) return toast("Select at least one clip.");
+  const body = { url: state.video.url, format: $("#format").value, quality: $("#quality").value,
+                 clips: clips.map(c => ({ name: c.name, start: c.start, end: c.end })), ...extra };
+  const r = await fetch(endpoint, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  const res = await r.json();
+  if (!r.ok) return toast(res.error || "Request failed", 5000);
+  toast(endpoint.endsWith("merge") ? "Merging started…" : `Started ${res.jobs.length} download(s)…`);
+  pollJobs();
+}
+let pollTimer = null;
+async function pollJobs() {
+  clearTimeout(pollTimer);
+  const list = await (await fetch("/api/jobs")).json();
+  const box = $("#jobs");
+  if (!list.length) box.innerHTML = '<div class="noclips">Nothing downloaded yet.</div>';
+  else box.innerHTML = list.map(j => `
+    <div class="job">
+      <span class="st ${j.status}">${j.status}</span>${escapeHtml(j.label)}
+      ${j.detail ? `<div class="detail">${escapeHtml(j.detail)}</div>` : ""}
+      ${["queued", "downloading", "merging"].includes(j.status) ? '<div class="bar"><i></i></div>' : ""}
+      ${j.file ? `<div style="margin-top:4px"><a href="/files/${encodeURIComponent(j.file)}" target="_blank">Open</a>
+                  <a href="/files/${encodeURIComponent(j.file)}?dl=1">Save as…</a>
+                  <span class="detail">${escapeHtml(j.file)}</span></div>` : ""}
+    </div>`).join("");
+  if (list.some(j => ["queued", "downloading", "merging"].includes(j.status))) pollTimer = setTimeout(pollJobs, 1200);
+}
+const escapeHtml = s => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+// ------------------------------------------------------------ wiring
+$("#loadBtn").onclick = loadVideo;
+$("#url").addEventListener("keydown", e => { if (e.key === "Enter") loadVideo(); });
+$("#url").addEventListener("paste", () => setTimeout(() => extractId($("#url").value.trim()) && loadVideo(), 0));
+$("#folderBtn").onclick = async () => { const r = await (await fetch("/api/open-folder", { method: "POST" })).json(); toast("Downloads: " + r.path, 4000); };
+$("#playBtn").onclick = () => playerReady && (player.getPlayerState() === 1 ? player.pauseVideo() : player.playVideo());
+document.querySelectorAll("[data-seek]").forEach(b => b.onclick = () => seekBy(+b.dataset.seek));
+$("#rate").onchange = e => playerReady && player.setPlaybackRate(+e.target.value);
+$("#inBtn").onclick = () => markIn();
+$("#outBtn").onclick = () => markOut();
+$("#addBtn").onclick = addClip;
+$("#dlBtn").onclick = () => startJobs("/api/clip", state.clips.filter(c => c.sel));
+$("#mergeBtn").onclick = () => {
+  const sel = state.clips.filter(c => c.sel);
+  if (sel.length < 1) return toast("Select clips to merge.");
+  const name = prompt("Name for the merged file:", `${state.video?.title || "merged"} - edit`);
+  if (name) startJobs("/api/merge", sel, { name });
+};
+$("#clearJobsBtn").onclick = async () => { await fetch("/api/jobs/clear", { method: "POST" }); pollJobs(); };
+$("#selAllBtn").onclick = () => { const all = state.clips.every(c => c.sel); state.clips.forEach(c => c.sel = !all); save(); renderClips(); };
+$("#chaptersBtn").onclick = async () => {
+  if (!state.clips.length) return toast("No clips.");
+  const txt = [...state.clips].sort((a, b) => a.start - b.start).map(c => `${fmt(c.start, 0)} - ${fmt(c.end, 0)}  ${c.name}`).join("\n");
+  await navigator.clipboard.writeText(txt); toast("Copied timestamp list to clipboard");
+};
+$("#exportBtn").onclick = () => {
+  if (!state.video) return toast("Load a video first.");
+  const blob = new Blob([JSON.stringify({ video: state.video, clips: state.clips }, null, 2)], { type: "application/json" });
+  const a = document.createElement("a"); a.href = URL.createObjectURL(blob);
+  a.download = `${(state.video.title || state.video.id).replace(/[^\w\- ]+/g, "_")} - marks.json`; a.click();
+};
+$("#importBtn").onclick = () => $("#importFile").click();
+$("#importFile").onchange = async e => {
+  const f = e.target.files[0]; if (!f) return;
+  try {
+    const data = JSON.parse(await f.text());
+    if (!data.video?.id || !Array.isArray(data.clips)) throw new Error("not a marks file");
+    localStorage.setItem(LS_KEY(data.video.id), JSON.stringify(data));
+    $("#url").value = data.video.url; await loadVideo();
+    toast(`Imported ${data.clips.length} clip(s)`);
+  } catch (err) { toast("Import failed: " + err.message); }
+  e.target.value = "";
+};
+
+// timeline seek + hover
+const tl = $("#timeline");
+const tlTime = e => { const r = tl.getBoundingClientRect(); return Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)) * duration(); };
+tl.addEventListener("click", e => playerReady && duration() && player.seekTo(tlTime(e), true));
+tl.addEventListener("mousemove", e => {
+  if (!duration()) return;
+  const h = $("#hoverTime"), r = tl.getBoundingClientRect();
+  h.style.display = "block"; h.style.left = Math.min(r.width - 50, e.clientX - r.left + 6) + "px"; h.textContent = fmt(tlTime(e));
+});
+tl.addEventListener("mouseleave", () => $("#hoverTime").style.display = "none");
+
+// keyboard shortcuts (ignored while typing in a field)
+document.addEventListener("keydown", e => {
+  if (e.target.matches("input, select, textarea") || e.ctrlKey || e.metaKey || e.altKey) return;
+  const k = e.key.toLowerCase();
+  const handled = {
+    " ": () => $("#playBtn").click(), "k": () => $("#playBtn").click(),
+    "arrowleft": () => seekBy(e.shiftKey ? -5 : -1), "arrowright": () => seekBy(e.shiftKey ? 5 : 1),
+    ",": () => seekBy(-0.1), ".": () => seekBy(0.1),
+    "i": () => markIn(), "o": () => markOut(), "enter": addClip,
+    "p": () => { const c = state.clips.find(c => c.id === state.activeClip) || state.clips.at(-1); c && previewClip(c); },
+    "escape": () => { state.markIn = state.markOut = null; renderPending(); renderTimeline(); },
+  }[k];
+  if (handled) { e.preventDefault(); handled(); }
+});
+
+// clock: update time display, playhead, and stop previews at the clip end
+setInterval(() => {
+  if (!playerReady) return;
+  const t = now(), D = duration();
+  $("#now").textContent = fmt(t);
+  if (D) $("#head").style.left = (t / D * 100) + "%";
+  if (state.markIn != null && state.markOut == null) renderTimeline();
+  if (state.previewEnd != null && t >= state.previewEnd) { player.pauseVideo(); state.previewEnd = null; }
+  if (state.previewEnd != null && player.getPlayerState() === 2) state.previewEnd = null;
+}, 100);
+
+renderRecent();
+pollJobs();
+</script>
+</body>
+</html>
